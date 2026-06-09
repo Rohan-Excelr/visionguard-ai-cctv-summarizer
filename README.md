@@ -3,7 +3,7 @@
 A production-ready Flask web application that intelligently summarizes CCTV surveillance videos using AI-powered object detection, motion analysis, and frame scoring.
 
 ## 📋 Table of Contents
-
+  
 - [Features](#features)
 - [Architecture](#architecture)
 - [Prerequisites](#prerequisites)
@@ -549,3 +549,4 @@ For issues or questions:
 **Version**: 1.0.0  
 **Last Updated**: 2024-06-14  
 **Status**: Production Ready ✅
+Testing Git
