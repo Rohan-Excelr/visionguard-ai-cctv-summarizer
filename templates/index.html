@@ -1,0 +1,237 @@
+{% extends "base.html" %}
+
+{% block title %}Upload & Process - CCTV Video Summarization{% endblock %}
+
+{% block content %}
+<section class="three-hero">
+    <canvas id="cctv3dScene" aria-label="Interactive 3D CCTV analysis scene"></canvas>
+    <div class="three-hero-overlay"></div>
+
+    <div class="three-hero-content">
+        <div class="three-copy">
+            <span class="three-eyebrow">CCTV Part 2</span>
+            <h1>AI-Based Video Summarization</h1>
+            <p>
+                Upload surveillance footage, inspect activity signals, and generate a concise video summary powered by object detection and motion scoring.
+            </p>
+            <div class="three-node-panel" id="pipelineNodePanel">
+                <strong id="pipelineNodeTitle">Upload Stream</strong>
+                <span id="pipelineNodeDescription">Choose a video file to start the analysis pipeline.</span>
+            </div>
+        </div>
+
+        <div class="three-control-strip" aria-label="Pipeline focus controls">
+            <button type="button" class="three-chip active" data-node="upload">
+                <i class="fas fa-upload"></i>
+                Upload
+            </button>
+            <button type="button" class="three-chip" data-node="detect">
+                <i class="fas fa-crosshairs"></i>
+                Detect
+            </button>
+            <button type="button" class="three-chip" data-node="score">
+                <i class="fas fa-chart-line"></i>
+                Score
+            </button>
+            <button type="button" class="three-chip" data-node="summary">
+                <i class="fas fa-compress"></i>
+                Summary
+            </button>
+        </div>
+    </div>
+</section>
+
+<div class="container three-workspace">
+    <div class="row g-4 mb-4">
+        <div class="col-md-4">
+            <div class="feature-card">
+                <i class="fas fa-robot"></i>
+                <h5>AI Detection</h5>
+                <p>YOLO-based object detection for accurate scene analysis</p>
+            </div>
+        </div>
+        <div class="col-md-4">
+            <div class="feature-card">
+                <i class="fas fa-chart-line"></i>
+                <h5>Motion Analysis</h5>
+                <p>Frame differencing measures activity intensity over time</p>
+            </div>
+        </div>
+        <div class="col-md-4">
+            <div class="feature-card">
+                <i class="fas fa-compress"></i>
+                <h5>Smart Compression</h5>
+                <p>SSIM filtering removes repeated frames while preserving evidence</p>
+            </div>
+        </div>
+    </div>
+
+    <div class="row">
+        <div class="col-lg-8 mx-auto">
+            <!-- Upload Card -->
+            <div class="card shadow-lg border-0 mb-4">
+                <div class="card-header bg-primary text-white py-3">
+                    <h5 class="mb-0">
+                        <i class="fas fa-upload"></i> Upload Video
+                    </h5>
+                </div>
+                
+                <div class="card-body">
+                    <!-- Drag & Drop Area -->
+                    <div class="upload-area" id="uploadArea">
+                        <div class="upload-placeholder">
+                            <i class="fas fa-cloud-upload-alt"></i>
+                            <h6>Drag video here or click to browse</h6>
+                            <small class="text-muted">Supported: MP4, AVI, MOV, MKV (Max 500MB)</small>
+                        </div>
+                        <input type="file" id="videoInput" accept=".mp4,.avi,.mov,.mkv,.flv,.wmv,.webm" hidden>
+                    </div>
+
+                    <!-- File Info -->
+                    <div id="fileInfo" class="mt-3" style="display: none;">
+                        <div class="alert alert-info">
+                            <strong>File:</strong> <span id="fileName"></span><br>
+                            <strong>Size:</strong> <span id="fileSize"></span><br>
+                            <strong>Duration:</strong> <span id="fileDuration"></span>
+                        </div>
+                    </div>
+
+                    <!-- Progress Bar -->
+                    <div id="uploadProgress" style="display: none;" class="mt-3">
+                        <div class="progress">
+                            <div class="progress-bar progress-bar-striped progress-bar-animated" 
+                                 id="progressBar" role="progressbar" style="width: 0%"></div>
+                        </div>
+                        <small id="progressText" class="text-muted">Uploading...</small>
+                    </div>
+                </div>
+            </div>
+
+            <!-- Processing Options Card -->
+            <div class="card shadow-lg border-0 mb-4" id="processingCard" style="display: none;">
+                <div class="card-header bg-success text-white py-3">
+                    <h5 class="mb-0">
+                        <i class="fas fa-cog"></i> Processing Options
+                    </h5>
+                </div>
+                
+                <div class="card-body">
+                    <form id="processingForm">
+                        <!-- Object Class Selection -->
+                        <div class="mb-3">
+                            <label for="objectClass" class="form-label">Object Class (Optional)</label>
+                            <select class="form-select" id="objectClass">
+                                <option value="">All Objects</option>
+                                {% for class in classes %}
+                                <option value="{{ class }}">{{ class }}</option>
+                                {% endfor %}
+                            </select>
+                            <small class="form-text text-muted">
+                                Select a specific object to focus the analysis
+                            </small>
+                        </div>
+
+                        <!-- Confidence Threshold -->
+                        <div class="mb-3">
+                            <label for="confidence" class="form-label">
+                                Detection Confidence: <span id="confidenceValue">0.50</span>
+                            </label>
+                            <input type="range" class="form-range" id="confidence" 
+                                   min="0.1" max="0.95" step="0.05" value="0.5">
+                            <small class="form-text text-muted">
+                                Higher = more selective object detection
+                            </small>
+                        </div>
+
+                        <!-- Reduction Factor -->
+                        <div class="mb-3">
+                            <label for="reduction" class="form-label">
+                                Frame Reduction: <span id="reductionValue">50%</span>
+                            </label>
+                            <input type="range" class="form-range" id="reduction" 
+                                   min="10" max="90" step="10" value="50">
+                            <small class="form-text text-muted">
+                                Percentage of frames to remove
+                            </small>
+                        </div>
+
+                        <!-- Process Button -->
+                        <button type="submit" class="btn btn-success w-100" id="processBtn">
+                            <i class="fas fa-play"></i> Start Processing
+                        </button>
+                    </form>
+                </div>
+            </div>
+
+            <!-- Processing Status -->
+            <div id="processingStatus" style="display: none;">
+                <div class="card shadow-lg border-0">
+                    <div class="card-body text-center">
+                        <div class="loader mx-auto mb-3" aria-hidden="true">
+                            <span class="loader-text" id="inlineLoaderText">INITIALIZING</span>
+                            <span class="load"></span>
+                        </div>
+                        <h5>Processing Video...</h5>
+                        <p class="text-muted mb-2" id="statusMessage">Preparing video pipeline</p>
+                        <small class="text-muted d-block mb-3" id="processingEstimateLabel">Estimated progress</small>
+                        <div class="progress">
+                            <div class="progress-bar progress-bar-striped progress-bar-animated" 
+                                 id="processingProgressBar" role="progressbar" style="width: 0%">0%</div>
+                        </div>
+                    </div>
+                </div>
+            </div>
+        </div>
+
+        <!-- Info Panel -->
+        <div class="col-lg-4">
+            <div class="card shadow-lg border-0 bg-light">
+                <div class="card-header bg-info text-white py-3">
+                    <h5 class="mb-0">
+                        <i class="fas fa-info-circle"></i> How It Works
+                    </h5>
+                </div>
+                <div class="card-body">
+                    <div class="step-item">
+                        <span class="step-number">1</span>
+                        <h6>Upload Video</h6>
+                        <p>Drag & drop your CCTV footage or click to select a file</p>
+                    </div>
+                    <div class="step-item">
+                        <span class="step-number">2</span>
+                        <h6>Configure Options</h6>
+                        <p>Choose object types and processing parameters</p>
+                    </div>
+                    <div class="step-item">
+                        <span class="step-number">3</span>
+                        <h6>AI Analysis</h6>
+                        <p>YOLO detects objects, motion is analyzed, and frames are scored</p>
+                    </div>
+                    <div class="step-item">
+                        <span class="step-number">4</span>
+                        <h6>Download Summary</h6>
+                        <p>Get the compressed video with redundant frames removed</p>
+                    </div>
+                </div>
+            </div>
+        </div>
+    </div>
+</div>
+
+<script>
+    // Dynamic slider updates
+    document.getElementById('confidence').addEventListener('input', function() {
+        document.getElementById('confidenceValue').textContent = this.value;
+    });
+
+    document.getElementById('reduction').addEventListener('input', function() {
+        document.getElementById('reductionValue').textContent = this.value + '%';
+    });
+</script>
+
+{% endblock %}
+
+{% block extra_js %}
+<script src="https://cdnjs.cloudflare.com/ajax/libs/three.js/r128/three.min.js"></script>
+<script src="{{ url_for('static', filename='js/three-scene.js') }}"></script>
+{% endblock %}

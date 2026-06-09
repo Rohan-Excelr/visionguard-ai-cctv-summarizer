@@ -1,0 +1,317 @@
+{% extends "base.html" %}
+
+{% block title %}Live Video Analysis - CCTV Summarizer{% endblock %}
+
+{% block content %}
+<div class="container py-4">
+    <div class="row justify-content-center">
+        <div class="col-lg-8">
+            <div class="card shadow-sm border-0">
+                <div class="card-body p-4">
+                    <h1 class="h3 mb-3">
+                        <i class="fas fa-video"></i> Live Video Analysis
+                    </h1>
+                    <p class="text-muted mb-4">
+                        Clean foundation for the upcoming live analysis module.
+                    </p>
+
+                    <div class="mb-3">
+                        <label for="liveSource" class="form-label">Input Source</label>
+                        <select id="liveSource" class="form-select">
+                            <option value="webcam">Webcam</option>
+                            <option value="rtsp">CCTV (RTSP URL)</option>
+                        </select>
+                    </div>
+
+                    <div class="mb-3">
+                        <label for="cameraSelect" class="form-label">Camera Index</label>
+                        <select id="cameraSelect" class="form-select">
+                            <option value="0">Camera 0</option>
+                        </select>
+                    </div>
+
+                    <div class="mb-4">
+                        <label for="rtspUrl" class="form-label">RTSP URL</label>
+                        <input
+                            type="text"
+                            id="rtspUrl"
+                            class="form-control"
+                            placeholder="rtsp://username:password@host:port/stream"
+                        >
+                    </div>
+
+                    <div class="d-flex gap-2 mb-4">
+                        <button type="button" id="startStreamBtn" class="btn btn-primary">
+                            <i class="fas fa-play"></i> Start
+                        </button>
+                        <button type="button" id="stopStreamBtn" class="btn btn-outline-danger">
+                            <i class="fas fa-stop"></i> Stop
+                        </button>
+                    </div>
+
+                    <div id="streamStatus" class="text-muted mb-3">
+                        Click Start to open the webcam stream.
+                    </div>
+
+                    <div class="mb-3">
+                        <strong>Intent:</strong>
+                        <span id="intentText">Waiting for stream</span>
+                    </div>
+
+                    <div class="border rounded p-3 text-center bg-light">
+                        <img id="videoStream" src="" width="100%" alt="Webcam stream" />
+                    </div>
+
+                    <div class="mt-4">
+                        <h5 class="mb-3">Detected Objects</h5>
+                        <div id="detectionsPanel" class="d-flex flex-wrap gap-2">
+                            <span class="text-muted">No detections yet.</span>
+                        </div>
+                    </div>
+
+                    <div id="evidenceModal" style="display: none; position: fixed; inset: 0; background: rgba(0, 0, 0, 0.55); z-index: 1050;">
+                        <div class="d-flex align-items-center justify-content-center h-100 p-3">
+                            <div class="bg-white rounded shadow p-3" style="max-width: 720px; width: 100%;">
+                                <div class="d-flex justify-content-between align-items-center mb-3">
+                                    <h5 class="mb-0">Evidence</h5>
+                                    <button type="button" id="closeModalBtn" class="btn btn-sm btn-outline-secondary">Close</button>
+                                </div>
+                                <div class="text-center">
+                                    <img id="modalImg" class="img-fluid rounded mb-3" alt="Evidence image" />
+                                    <p id="modalLabel" class="mb-0 fw-semibold"></p>
+                                </div>
+                            </div>
+                        </div>
+                    </div>
+                </div>
+            </div>
+        </div>
+    </div>
+</div>
+{% endblock %}
+
+{% block extra_js %}
+<script>
+const startButton = document.getElementById("startStreamBtn");
+const stopButton = document.getElementById("stopStreamBtn");
+const videoStream = document.getElementById("videoStream");
+const streamStatus = document.getElementById("streamStatus");
+const cameraSelect = document.getElementById("cameraSelect");
+const intentText = document.getElementById("intentText");
+const detectionsPanel = document.getElementById("detectionsPanel");
+const modalElement = document.getElementById("evidenceModal");
+const modalImg = document.getElementById("modalImg");
+const modalLabel = document.getElementById("modalLabel");
+const closeModalBtn = document.getElementById("closeModalBtn");
+let liveStateInterval = null;
+let streamActive = false;
+let modalOpen = false;
+let liveStreamStartedAt = null;
+
+function setLiveButtonsDisabled(disabled) {
+    startButton.disabled = disabled;
+    stopButton.disabled = disabled;
+    cameraSelect.disabled = disabled;
+}
+
+async function loadCameras() {
+    try {
+        const response = await fetch("/api/cameras");
+        const data = await response.json();
+
+        if (!data.cameras || data.cameras.length === 0) {
+            streamStatus.textContent = "No webcam detected. You can still try Camera 0.";
+            return;
+        }
+
+        cameraSelect.innerHTML = "";
+        data.cameras.forEach((index) => {
+            const option = document.createElement("option");
+            option.value = String(index);
+            option.textContent = `Camera ${index}`;
+            cameraSelect.appendChild(option);
+        });
+
+        streamStatus.textContent = "Camera list loaded. Click Start to open the webcam stream.";
+    } catch (error) {
+        streamStatus.textContent = "Could not load camera list. You can still try Camera 0.";
+    }
+}
+
+function openModal() {
+    modalElement.style.display = "block";
+}
+
+function closeModal() {
+    modalOpen = false;
+    modalElement.style.display = "none";
+}
+
+function renderDetections(detections) {
+    if (!detections || detections.length === 0) {
+        detectionsPanel.innerHTML = '<span class="text-muted">No detections yet.</span>';
+        return;
+    }
+
+    detectionsPanel.innerHTML = "";
+
+    detections.forEach((detection) => {
+        const button = document.createElement("button");
+        button.type = "button";
+        button.className = "btn btn-outline-secondary btn-sm";
+        button.textContent = `${detection.class} (${(detection.confidence * 100).toFixed(1)}%)`;
+        button.addEventListener("click", () => showEvidence(detection.box, detection.class));
+        detectionsPanel.appendChild(button);
+    });
+}
+
+async function pollLiveState() {
+    if (!streamActive || modalOpen) {
+        return;
+    }
+
+    try {
+        const response = await fetch("/api/live_state?ts=" + Date.now());
+        const data = await response.json();
+
+        intentText.textContent = data.intent || "Waiting for stream";
+        renderDetections(data.detections || []);
+    } catch (error) {
+        streamStatus.textContent = "Unable to update live detections.";
+    }
+}
+
+function showEvidence(box, label) {
+    modalOpen = true;
+
+    fetch('/api/evidence', {
+        method: 'POST',
+        headers: {'Content-Type': 'application/json'},
+        body: JSON.stringify({box: box, label: label})
+    })
+    .then((res) => res.json())
+    .then((data) => {
+        if (data.error) {
+            streamStatus.textContent = data.error;
+            modalOpen = false;
+            return;
+        }
+
+        modalImg.src = "/" + data.image;
+        modalLabel.innerText = label;
+        openModal();
+    })
+    .catch(() => {
+        modalOpen = false;
+        streamStatus.textContent = "Unable to load evidence.";
+    });
+}
+
+function startStream() {
+    if (typeof isProcessing !== "undefined" && isProcessing) {
+        streamStatus.textContent = "Live video summarization is already running.";
+        return;
+    }
+
+    streamStatus.textContent = "Connecting to webcam...";
+    videoStream.src = "/video_feed?camera=" + encodeURIComponent(cameraSelect.value) + "&ts=" + Date.now();
+    streamActive = true;
+    liveStreamStartedAt = Date.now();
+
+    if (liveStateInterval) {
+        clearInterval(liveStateInterval);
+    }
+
+    pollLiveState();
+    liveStateInterval = setInterval(pollLiveState, 1000);
+}
+
+function processLiveVideo() {
+    if (typeof isProcessing !== "undefined" && isProcessing) {
+        return;
+    }
+
+    const capturedSeconds = Math.max(
+        1,
+        Math.round(((Date.now() - (liveStreamStartedAt || Date.now())) / 1000))
+    );
+
+    isProcessing = true;
+    setLiveButtonsDisabled(true);
+    streamStatus.textContent = "Processing live capture...";
+    resetProcessingUI();
+    showLoading("Summarizing live video...");
+    startProcessingProgress({
+        durationSeconds: capturedSeconds,
+        sizeMb: 0,
+        reductionFactor: 0.5,
+        selectedClass: null
+    });
+
+    fetch('/process_live', {
+        method: 'POST'
+    })
+    .then((res) => res.json())
+    .then((data) => {
+        if (data.error) {
+            stopProcessingProgress();
+            hideLoading();
+            isProcessing = false;
+            setLiveButtonsDisabled(false);
+            streamStatus.textContent = data.error;
+            showError(data.error);
+            return;
+        }
+
+        if (typeof uploadedFilename !== "undefined" && data.input_filename) {
+            uploadedFilename = data.input_filename;
+        }
+
+        finishProcessingProgress(() => {
+            hideLoading();
+            window.resultData = data;
+            displayResults(data);
+        });
+    })
+    .catch((error) => {
+        stopProcessingProgress();
+        hideLoading();
+        isProcessing = false;
+        setLiveButtonsDisabled(false);
+        streamStatus.textContent = "Live processing failed.";
+        showError("Live processing failed: " + error.message);
+    });
+}
+
+function stopStream() {
+    if (!streamActive) {
+        streamStatus.textContent = "No live stream is active right now.";
+        return;
+    }
+
+    videoStream.src = "";
+    streamActive = false;
+
+    if (liveStateInterval) {
+        clearInterval(liveStateInterval);
+        liveStateInterval = null;
+    }
+
+    processLiveVideo();
+}
+
+startButton.addEventListener("click", startStream);
+stopButton.addEventListener("click", stopStream);
+closeModalBtn.addEventListener("click", closeModal);
+
+videoStream.onload = () => {
+    streamStatus.textContent = "Webcam stream connected.";
+};
+
+videoStream.onerror = () => {
+    streamStatus.textContent = "Webcam could not be opened. Check camera permissions or whether another app is using it.";
+};
+
+loadCameras();
+</script>
+{% endblock %}
